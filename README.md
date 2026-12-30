@@ -6,11 +6,10 @@ Pydantic v2 + PostgreSQL 17 + React 18 迁移。完整规格见 `TASK.md`。
 
 ## 环境
 
+仓库根 `wheelhouse/` 含 31 个离线 wheel；下面的脚本创建两套 venv 并用 `--no-index` 安装：
+
 ```bash
-python3.13 -m venv .venv-legacy
-.venv-legacy/bin/pip install -r loanmig/requirements/legacy.txt
-python3.13 -m venv .venv-new
-.venv-new/bin/pip install -r loanmig/requirements/new.txt -r loanmig/requirements/verifier.txt
+python3.13 loanmig/scripts/install_offline.py
 ```
 
 需要 Node 22.23.4、PostgreSQL 17.6（端口 5433）与可用的 `PGPASSWORD`。

@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import json
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -37,17 +39,39 @@ def test_frontend_build_succeeds():
 
 
 def test_frontend_vitest_first_screen_renders():
-    result = subprocess.run(
-        [npm_command(), "test"],
-        cwd=str(FRONTEND),
-        env=node_env(),
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        timeout=180,
-    )
-    assert result.returncode == 0, result.stdout + "\n" + result.stderr
-    assert "2 passed" in result.stdout
+    with tempfile.TemporaryDirectory() as temp_dir:
+        report = Path(temp_dir) / "vitest-report.json"
+        result = subprocess.run(
+            [
+                npm_command(),
+                "test",
+                "--",
+                "--reporter=json",
+                f"--outputFile={report}",
+            ],
+            cwd=str(FRONTEND),
+            env=node_env(),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=180,
+        )
+        assert result.returncode == 0, result.stdout + "\n" + result.stderr
+        assert report.exists(), result.stdout + "\n" + result.stderr
+        data = json.loads(report.read_text(encoding="utf-8"))
+        assert data.get("success") is True
+        passed_titles = [
+            assertion.get("fullName") or assertion.get("title", "")
+            for suite in data.get("testResults", [])
+            for assertion in suite.get("assertionResults", [])
+            if assertion.get("status") == "passed"
+        ]
+        assert passed_titles, data
+        for keyword in ("标题", "书目", "借阅记录", "登录表单"):
+            assert any(keyword in title for title in passed_titles), (
+                keyword,
+                passed_titles,
+            )
 
 
 def test_legacy_eight_contract_endpoints_are_accessible():

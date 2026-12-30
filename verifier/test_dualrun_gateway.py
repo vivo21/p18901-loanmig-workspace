@@ -20,6 +20,28 @@ def _token_headers():
     return token, {"Authorization": f"Bearer {token}"}
 
 
+def _difference_items(raw):
+    if isinstance(raw, dict):
+        return [raw]
+    if isinstance(raw, list):
+        return [item for item in raw if isinstance(item, dict)]
+    return []
+
+
+def _identifies_title(item: dict) -> bool:
+    for key in ("path", "field", "name", "pointer"):
+        value = item.get(key)
+        if not isinstance(value, str):
+            continue
+        normalized = value.strip().replace("$", "").lstrip("./")
+        normalized = normalized.rstrip("/").split("/")[-1].split(".")[-1]
+        if normalized.lower() == "title" and any(
+            key in item for key in ("legacy", "new", "value")
+        ):
+            return True
+    return False
+
+
 def test_dualrun_difference_is_written_and_alerts():
     token, headers = _token_headers()
     client = new_client()
@@ -54,9 +76,11 @@ def test_dualrun_difference_is_written_and_alerts():
                     )
                     method, path, differences = cur.fetchone()
             assert method == "GET" and path == "/api/books/5999"
-            assert any(item["path"] == "$.title" for item in differences)
+            assert any(
+                _identifies_title(item)
+                for item in _difference_items(differences)
+            ), differences
             alert_log = alert_log_file().read_text(encoding="utf-8")
-            assert f"request_id={request_id}" in alert_log
             assert "ALERT dualrun diff" in alert_log
         finally:
             with db_connect("legacy") as conn:

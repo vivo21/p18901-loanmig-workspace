@@ -1,12 +1,41 @@
 from __future__ import annotations
 
-import re
+import ast
 import sys
 from pathlib import Path
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "loanmig" / "support"))
+
+
+def _assert_pure_source(source: str) -> None:
+    tree = ast.parse(source)
+    forbidden_modules = {
+        "sqlalchemy",
+        "fastapi",
+        "httpx",
+        "requests",
+        "psycopg2",
+        "sqlite3",
+        "socket",
+        "urllib",
+        "http",
+    }
+    forbidden_calls = {"open", "exec", "eval", "compile"}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                assert alias.name.split(".")[0] not in forbidden_modules, alias.name
+        elif isinstance(node, ast.ImportFrom):
+            if node.level == 0 and node.module:
+                assert node.module.split(".")[0] not in forbidden_modules, node.module
+        elif isinstance(node, ast.Call):
+            if isinstance(node.func, ast.Name):
+                assert node.func.id not in forbidden_calls, node.func.id
+            elif isinstance(node.func, ast.Attribute):
+                assert node.func.attr != "open", node.func.attr
+
 
 def test_policy_tiers_and_reference_override():
     import app.domain.policies as policies
@@ -94,10 +123,13 @@ def test_reservation_order_and_pure_modules_have_no_io():
     )
     for module in (policies, fines, reservations):
         source = Path(module.__file__).read_text(encoding="utf-8")
-        assert not re.search(
-            r"\b(sqlalchemy|fastapi|httpx|requests|SessionLocal|psycopg2)\b", source
-        ), module.__name__
-        assert "open(" not in source
+        _assert_pure_source(source)
+    _assert_pure_source(
+        '"""Pure module: no SQLAlchemy or fastapi IO here."""\n'
+        "# requests_count is a pure helper name, not an import.\n"
+        "def requests_count(items):\n"
+        "    return len(items)\n"
+    )
     with patch("builtins.open", side_effect=AssertionError("pure rule touched open()")):
         result = policies.evaluation_for(
             reader_type="public",

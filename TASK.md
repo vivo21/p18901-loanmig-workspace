@@ -19,13 +19,20 @@ FastAPI 0.115 + SQLAlchemy 2.0 + Pydantic v2 + PostgreSQL 17，并交付 React 1
 | Node / React / Vite / Vitest | 22.23.4 / 18.3.1 / 5.4.11 / 2.1.8 |
 | pytest / httpx | 8.4.1 / 0.28.1 |
 
-两套 Python 依赖分开安装，避免 SQLAlchemy 1.4 与 2.0 相互覆盖：
+两套 Python 依赖分开安装，避免 SQLAlchemy 1.4 与 2.0 相互覆盖。仓库根 `wheelhouse/` 提供
+31 个离线 wheel，覆盖 legacy、new 与 verifier 三个 requirements 文件；离线安装不需要包源：
+
+```text
+python3.13 loanmig/scripts/install_offline.py
+```
+
+等价手工命令（Windows venv 的 python 在 `Scripts/`，POSIX 在 `bin/`）：
 
 ```text
 python3.13 -m venv .venv-legacy
-.venv-legacy/bin/pip install -r loanmig/requirements/legacy.txt
+.venv-legacy/bin/python -m pip install --no-index --find-links wheelhouse -r loanmig/requirements/legacy.txt
 python3.13 -m venv .venv-new
-.venv-new/bin/pip install -r loanmig/requirements/new.txt -r loanmig/requirements/verifier.txt
+.venv-new/bin/python -m pip install --no-index --find-links wheelhouse -r loanmig/requirements/new.txt -r loanmig/requirements/verifier.txt
 ```
 
 数据库连接只从环境变量读取：`PGHOST`、`PGPORT`、`PGUSER`、`PGPASSWORD`，也可显式提供
@@ -61,13 +68,17 @@ loanmig/
   scripts/                 seed_new.py、migrate.py、build_golden.py 等
   requirements/            legacy.txt、new.txt、verifier.txt
   support/                 verifier_support.py
+  scripts/install_offline.py
 verifier/                  10 个测试文件、32 个测试
 run.sh
+wheelhouse/                31 个离线 wheel（legacy/new/verifier）
 ```
 
 源文件计数不含 `package-lock.json`、`node_modules`、构建产物和日志。
 `new_fastapi` 的 30 个源文件是待完成骨架，需要补齐领域/仓储分层、事务与并发保护、原子导入、
 全字段双跑和请求号日志，并使 32 项测试通过。
+这是做题版 TASK；题包版只额外列出 `solution/` 答案目录与交付说明，不改变本规格，规则位置、
+健康检查、双跑 JSONB 与前端测试要求逐字一致。
 
 ## 4. 旧契约：8 个接口逐字段冻结
 
@@ -105,6 +116,12 @@ borrowed_at, due_at, returned_at, reserved_at, renewed_count, fine_cents, queue_
 404 `not_found`、405 `method_not_allowed`、422 `validation_error`、401 会话错误、409 业务冲突。
 FastAPI 的 422 允许在 `details.errors` 保留 Pydantic 的定位信息；归一化比较只要求状态与
 `error.code` 相同，且不写库。
+
+健康检查与请求号：旧服务 `GET /health` 返回 200 即可。新服务 `GET /health` 返回 200 JSON，
+至少包含 `status: "ok"` 与 `request_id`；请求带 8–64 位 `[A-Za-z0-9_-]` 的 `X-Request-ID` 时，
+响应头 `X-Request-ID` 与响应体 `request_id` 必须回显同一值，未带时由服务生成。新服务每个请求的
+日志必须包含该 `request_id` 与请求路径；日志格式、其余字段和日志文件内的排版不限，默认写入
+`LOANMIG_LOG_FILE` 或 `loanmig/new_fastapi/backend/loanmig-new.log`。
 
 ## 5. 借阅领域规则
 
@@ -166,6 +183,12 @@ FastAPI 的 422 允许在 `details.errors` 保留 Pydantic 的定位信息；归
   `dualrun-alert.log` 写 `ALERT dualrun diff`，响应头带
   `X-Loanmig-Diff-Count`、`X-Loanmig-Alert`。
 
+`dualrun_diffs` 的固定列为 `request_id, method, path, legacy_status, new_status,
+differences(JSONB), created_at`。`differences` 存储字段差异数组；每项必须能标识字段路径
+（`path` 推荐 JSONPath 如 `$.title`，也接受 `field`/`name`/`pointer` 或 RFC6902 的 `/title`），
+并至少保留旧值 `legacy`、新值 `new` 之一或 RFC6902 的 `value`。只比较状态码、仅写空数组或
+不记录字段标识均不合格。
+
 一键切回旧服务即 `POST /api/admin/switch {"mode":"legacy"}`；切回新服务即
 `{"mode":"new"}`。因为双向写镜像，切换前写入的数据在另一个库中仍可读取。
 迁移脚本 `loanmig/scripts/migrate.py` 使用 `run_key` 幂等键，重复执行不重复入账。
@@ -186,6 +209,8 @@ FastAPI 的 422 允许在 `details.errors` 保留 Pydantic 的定位信息；归
 
 `loanmig/new_fastapi/frontend` 使用 React 18、Vite 5、Vitest 2、jsdom、Testing Library。
 `npm run build` 必须通过；`npm test` 至少覆盖首屏中文标题、馆藏书目、借阅记录和中文登录表单。
+测试数量不限；`npm test` 使用 Vitest JSON reporter 时，必须有状态为 passed 的用例标题分别
+包含“标题”“书目”“借阅记录”“登录表单”四个关键词。verifier 不匹配任何固定测试数量。
 构建产物在 `dist/`。前端请求使用 `Authorization: Bearer`，默认 API 地址
 `http://127.0.0.1:8231`，可用 `VITE_API_BASE` 覆盖。
 
