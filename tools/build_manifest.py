@@ -31,7 +31,8 @@ def main() -> int:
         digest = hashlib.sha256(path.read_bytes()).hexdigest()
         rows.append(f"{digest}  {path.relative_to(ROOT).as_posix()}")
     output = ROOT / "MANIFEST.sha256"
-    output.write_text("\n".join(rows) + "\n", encoding="utf-8")
+    with output.open("w", encoding="utf-8", newline="\n") as handle:
+        handle.write("\n".join(rows) + "\n")
     print(f"manifest_files={len(rows)} output={output}")
     return 0
 
