@@ -26,6 +26,10 @@ def test_validation_404_405_error_structure_and_codes():
     old = legacy_client()
     new = new_client(new_token())
     try:
+        with db_connect("new") as conn:
+            with conn.cursor() as cur:
+                cur.execute("SELECT count(*) FROM loans")
+                loans_before = cur.fetchone()[0]
         cases = [
             ("get", "/api/books?category=nope", None, 422, "validation_error"),
             ("get", "/api/books/999999", None, 404, "not_found"),
@@ -43,6 +47,11 @@ def test_validation_404_405_error_structure_and_codes():
             assert_error_envelope(old_error)
             assert_error_envelope(new_error)
             assert new_error["error"]["code"] == old_error["error"]["code"] == code
+        with db_connect("new") as conn:
+            with conn.cursor() as cur:
+                cur.execute("SELECT count(*) FROM loans")
+                loans_after = cur.fetchone()[0]
+        assert loans_after == loans_before
     finally:
         old.close()
         new.close()
