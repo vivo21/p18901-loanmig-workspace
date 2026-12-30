@@ -1,0 +1,1 @@
+"""LoanMig FastAPI target service."""
